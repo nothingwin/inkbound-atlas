@@ -68,3 +68,23 @@ test('deterministic seeds reproduce the same maze', () => {
   const b = generateMaze(25, 17, makeRng(hashSeed('daily-2026-12-12')), 14);
   assert.deepEqual([...a.walls], [...b.walls]);
 });
+
+import { makePowerups, emptySatchel, collectPowerup, needleRevealCells, bombTargets, nextStreak, liveScore, wardenKind, streakBonus } from '../game/src/sim/powerups.js';
+test('powerups cycle kinds and bank into satchel', () => {
+  const ps = makePowerups([{x:1,y:1},{x:2,y:2},{x:3,y:3},{x:4,y:4}]);
+  assert.deepEqual(ps.map(p=>p.kind), ['needle','bomb','hourglass','needle']);
+  const sat = emptySatchel();
+  assert.equal(collectPowerup(ps[0], sat).kind, 'needle'); assert.equal(sat.needle, 1);
+  assert.equal(collectPowerup(ps[0], sat), null);
+  assert.equal(collectPowerup(ps[2], sat).seconds, -10);
+});
+test('needle reveal stays in bounds, bomb range, streak machine', () => {
+  const cells = needleRevealCells(10, 10, {x:0,y:0});
+  assert.ok(cells.every(c=>c.x>=0&&c.y>=0&&c.x<10&&c.y<10)); assert.ok(cells.length>5);
+  const ws=[{x:1,y:0},{x:9,y:9}];
+  assert.equal(bombTargets(ws,{x:0,y:0}).length,1);
+  assert.equal(nextStreak(5,true),6); assert.equal(nextStreak(5,false),0);
+  assert.ok(liveScore({mappedPct:80,sealsGot:2,streak:20,time:60,steps:150,caught:0})>0);
+  assert.equal(streakBonus(100),300);
+  assert.equal(wardenKind(0,5),'sentry'); assert.equal(wardenKind(0,1),'hunter');
+});

@@ -12,8 +12,11 @@ burn torches to widen the drawn world, and mind the shifting ink gates
 that reseal corridors (never the whole chart). Every run is timed and
 counted: TIME and STEPS against par grade you S/A/B/C.
 
-**Systems:** 5 charts, 3 seals, up to 4 wardens, shifting gates, portals,
-torches, fog-of-war map that fills as you run, timed + counted runs,
+**Systems:** 5 themed charts, 3 seals, up to 4 wardens in 3 castes
+(hunter / darter / sentry), shifting gates, portals, torches, a
+power-up satchel (compass needle Q, ink bomb F, hourglass −10s),
+ink-streak combo scoring, live score, fog-of-war map that fills as
+you run with marginalia in the unmapped dark, timed + counted runs,
 endless binding, daily chart, field journal, achievements, best times,
 synthesized score (WebAudio, no audio files), keyboard + mouse
 click-to-walk + touch swipe + gamepad.
@@ -35,6 +38,7 @@ Controls: WASD / arrows move · click a mapped cell to walk the ink there ·
 - `game/src/main.js` — state, input, simulation, staged screenshot scenes
 - `game/src/sim/maze.js` — maze generation, BFS pathfinding, gate safety
 - `game/src/sim/charts.js` — the five charts, endless scaling, grading
+- `game/src/sim/powerups.js` — satchel items, ink streak, live score, warden castes
 - `game/src/render/draw.js` — parchment chart, fog, wardens, side panel
 - `game/src/audio/synth.js` — synthesized score and effects
 - `game/src/engine/rng.js` — seeded deterministic RNG

@@ -8,6 +8,7 @@ import { CHARTS, endlessChart, gradeFor } from './sim/charts.js';
 import { generateMaze, bfs, pathTo, farthestCell, chooseGates, closedGateSet, gateSealIsSafe, spreadCells, DIRS } from './sim/maze.js';
 import { createSynth } from './audio/synth.js';
 import { draw, VIEW, MAZE_RECT, cellSize, fmtTime } from './render/draw.js';
+import { makePowerups, emptySatchel, collectPowerup, needleRevealCells, bombTargets, nextStreak, liveScore, wardenKind } from './sim/powerups.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -23,6 +24,7 @@ const G = {
   mode: 'title', chart: CHARTS[2], maze: null, now: 0, time: 0, steps: 0,
   player: { x: 0, y: 0, rx: 0, ry: 0, moving: false }, queue: [], clickPath: [],
   seals: [], sealsGot: 0, exit: { x: 0, y: 0 }, portals: [], torches: [], wardens: [],
+  powerups: [], satchel: emptySatchel(), streak: 0, bestStreak: 0, liveScore: 0, particles: [], trailOrder: [],
   revealed: new Set(), trail: new Set(), mappedPct: 0, hearts: 3, caught: 0,
   torchLeft: 0, invuln: 0, gateIn: 9, danger: false, journal: [], achievements: store.get('achievements', []),
   callout: '', calloutUntil: 0, result: null, muted: false, endlessDepth: 0, seed: 1, shot: params.get('shot'),
@@ -63,14 +65,17 @@ function startChart(chart, seed) {
   taken.push(...G.portals);
   G.torches = spreadCells(G.maze, rng, 2, start, 6, taken).map(c => ({ ...c, taken: false }));
   taken.push(...G.torches);
+  G.powerups = makePowerups(spreadCells(G.maze, rng, 3, start, 7, taken));
+  taken.push(...G.powerups);
+  G.satchel = emptySatchel(); G.streak = 0; G.bestStreak = 0; G.particles = [];
   chooseGates(G.maze, rng, chart.gates, [start, G.exit, ...G.seals, ...G.portals]);
   const wardenCells = spreadCells(G.maze, rng, chart.wardens, start, Math.floor(chart.cols * 0.9), taken);
-  G.wardens = wardenCells.map((c, i) => ({ x: c.x, y: c.y, phase: i * 1.7 }));
+  G.wardens = wardenCells.map((c, i) => ({ x: c.x, y: c.y, phase: i * 1.7, kind: wardenKind(i, chart.id), stun: 0 }));
   G.player = { x: start.x, y: start.y, rx: start.x, ry: start.y, moving: false };
   G.queue = []; G.clickPath = [];
   G.time = 0; G.steps = 0; G.sealsGot = 0; G.hearts = 3; G.caught = 0;
   G.torchLeft = 0; G.invuln = 0; G.gateIn = 9; G.result = null; G.danger = false;
-  G.revealed = new Set(); G.trail = new Set([start.y * chart.cols + start.x]);
+  G.revealed = new Set(); G.trail = new Set([start.y * chart.cols + start.x]); G.trailOrder = [{ ...start }];
   G.journal = [`${chart.name} — ${chart.note}`];
   reveal(start.x, start.y, 3);
   // The exit is always marked, even through fog.
@@ -93,18 +98,39 @@ function tryStep(dir) {
   if (blocked.has(key)) { log('An ink gate seals that corridor.'); return false; }
   p.x = nx; p.y = ny; p.moving = true;
   G.steps++;
+  const fresh = !G.trail.has(ny * m.cols + nx);
+  G.streak = nextStreak(G.streak, fresh);
+  if (G.streak > G.bestStreak) G.bestStreak = G.streak;
+  if (G.streak === 25) { callout('INK STREAK x25!'); award('Ink Streak 25'); }
   G.trail.add(ny * m.cols + nx);
+  G.trailOrder.push({ x: nx, y: ny });
   reveal(nx, ny, G.torchLeft > 0 ? 5 : 3);
   synth.step();
   onEnterCell();
   return true;
 }
 
+function burst(x, y, color, n = 14) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    G.particles.push({ x: x + Math.cos(a) * 0.3, y: y + Math.sin(a) * 0.3, vx: Math.cos(a) * 1.6, vy: Math.sin(a) * 1.6 - 0.5, life: 1, color });
+  }
+}
 function onEnterCell() {
+  for (const pu of G.powerups) {
+    if (!pu.taken && pu.x === G.player.x && pu.y === G.player.y) {
+      const eff = collectPowerup(pu, G.satchel);
+      if (eff) {
+        if (eff.kind === 'hourglass') G.time = Math.max(0, G.time + eff.seconds);
+        callout(eff.callout, 1.5); synth.seal(); burst(pu.x, pu.y, '#38bdf8', 12);
+        log(`Power-up: ${eff.callout.toLowerCase()}.`);
+      }
+    }
+  }
   const p = G.player;
   for (const seal of G.seals) {
     if (!seal.taken && seal.x === p.x && seal.y === p.y) {
-      seal.taken = true; G.sealsGot++; synth.seal();
+      seal.taken = true; G.sealsGot++; synth.seal(); burst(seal.x, seal.y, '#f5b921', 22);
       award('First Seal');
       if (G.sealsGot >= 3) { callout('EXIT OPEN — RUN!'); synth.unlock(); log('All 3 seals! The golden gate is open.'); }
       else { callout(`SEAL ${G.sealsGot}/3`); log(`Compass Seal ${G.sealsGot}/3 inked in.`); }
@@ -166,6 +192,7 @@ function updateWardens() {
   const blocked = closedGateSet(G.maze);
   const { parent } = bfs(G.maze, G.player.x, G.player.y, blocked);
   for (const w of G.wardens) {
+    if ((w.stun ?? 0) > 0) continue;
     const path = pathTo(G.maze, parent, w.x, w.y);
     // path runs player -> ... -> warden; step toward the player
     if (path.length > 1) { const next = path[path.length - 2]; w.x = next.x; w.y = next.y; }
@@ -190,6 +217,10 @@ function update(dt) {
   if (G.mode !== 'play') return;
   G.time += dt;
   if (G.torchLeft > 0) G.torchLeft -= dt;
+  for (const w of G.wardens) if ((w.stun ?? 0) > 0) w.stun -= dt;
+  for (const pt of G.particles) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 1.2 * dt; pt.life -= dt * 1.1; }
+  G.particles = G.particles.filter(pt => pt.life > 0);
+  G.liveScore = liveScore(G);
   if (G.invuln > 0) G.invuln -= dt;
   if (portalCooldown > 0) portalCooldown -= dt;
   G.gateIn -= dt;
@@ -252,6 +283,21 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyR' && G.mode !== 'title') startChart(G.chart, G.seed);
   if (e.code === 'KeyM') { G.muted = synth.toggleMute(); }
+  if (e.code === 'KeyQ' && G.mode === 'play' && G.satchel.needle > 0) {
+    G.satchel.needle--;
+    const target = G.sealsGot >= 3 ? G.exit : (G.seals.find(s2 => !s2.taken) || G.exit);
+    for (const c of needleRevealCells(G.maze.cols, G.maze.rows, target)) G.revealed.add(c.y * G.maze.cols + c.x);
+    G.mappedPct = Math.round((G.revealed.size / (G.maze.cols * G.maze.rows)) * 100);
+    callout('NEEDLE — SEAL REVEALED', 1.6); synth.portal(); log('The compass needle inks the seal in.');
+  }
+  if (e.code === 'KeyF' && G.mode === 'play' && G.satchel.bomb > 0) {
+    G.satchel.bomb--;
+    const hit = bombTargets(G.wardens, G.player);
+    for (const w of hit) w.stun = 4;
+    burst(G.player.x, G.player.y, '#fb923c', 26);
+    callout(hit.length ? `INK BOMB — ${hit.length} STUNNED` : 'INK BOMB — NO WARDEN NEAR', 1.6);
+    synth.caught(); log(`Ink bomb: ${hit.length} warden(s) stunned.`);
+  }
   if (e.code === 'KeyE') { G.endlessDepth = 1; startChart(endlessChart(1), hashSeed('endless-1')); }
   if (e.code === 'KeyD') {
     const day = new Date().toISOString().slice(0, 10);
@@ -359,7 +405,7 @@ function stageShot(n) {
   G.wardens = G.wardens.map((w, i) => {
     const c = near[Math.min(near.length - 1, i * 23 + 2)] || w;
     G.revealed.add(c.y * m.cols + c.x);
-    return { x: c.x, y: c.y, phase: i * 1.7 };
+    return { x: c.x, y: c.y, phase: i * 1.7, kind: wardenKind(i, sc.chart.id), stun: n === 3 && i === 0 ? 3 : 0 };
   });
   G.seals.forEach((s, i) => { s.taken = i < sc.sealsGot; G.revealed.add(s.y * m.cols + s.x); });
   G.sealsGot = sc.sealsGot;
@@ -375,6 +421,13 @@ function stageShot(n) {
     n === 3 ? 'Caught once — 2 hearts left.' : 'Torch lit — the drawn world widens.',
   ];
   G.achievements = ['First Seal', 'Page Folder', 'Cartographer 80%'];
+  G.satchel = { needle: 1, bomb: 1 };
+  G.streak = n === 4 ? 0 : 18 + n * 4; G.bestStreak = 31;
+  G.trailOrder = route;
+  G.liveScore = liveScore(G);
+  burst(pCell.x, pCell.y, '#f5b921', 16);
+  burst(G.exit.x, G.exit.y, '#ffd54f', 12);
+  for (const pt of G.particles) pt.life = 0.85;
   G.danger = n !== 4;
   G.now = 12.35;
   if (sc.callout) { G.callout = sc.callout; G.calloutUntil = G.now + 99; }
