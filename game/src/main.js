@@ -8,6 +8,7 @@ import { CHARTS, endlessChart, gradeFor } from './sim/charts.js';
 import { generateMaze, bfs, pathTo, farthestCell, chooseGates, closedGateSet, gateSealIsSafe, spreadCells, DIRS } from './sim/maze.js';
 import { createSynth } from './audio/synth.js';
 import { draw, VIEW, MAZE_RECT, cellSize, fmtTime } from './render/draw.js';
+import { achievementInk, nextAchievement } from './sim/achievements.js';
 import { makePowerups, emptySatchel, collectPowerup, needleRevealCells, bombTargets, nextStreak, liveScore, wardenKind } from './sim/powerups.js';
 
 const canvas = document.getElementById('game');
@@ -174,7 +175,10 @@ function finishChart() {
   G.result = { grade, score, best };
   G.mode = 'complete';
   synth.win();
-  log(`Chart complete in ${fmtTime(G.time)} — grade ${grade}.`);
+  if (G.mappedPct >= 100) award('Full Atlas');
+  log(`Chart complete in ${fmtTime(G.time)} — grade ${grade}, +${achievementInk(G.achievements)} achievement ink.`);
+  const next = nextAchievement(G.achievements);
+  if (next) log(`Next achievement: ${next.name} — ${next.hint}.`);
 }
 
 function caughtByWarden() {
@@ -288,7 +292,7 @@ window.addEventListener('keydown', (e) => {
     const target = G.sealsGot >= 3 ? G.exit : (G.seals.find(s2 => !s2.taken) || G.exit);
     for (const c of needleRevealCells(G.maze.cols, G.maze.rows, target)) G.revealed.add(c.y * G.maze.cols + c.x);
     G.mappedPct = Math.round((G.revealed.size / (G.maze.cols * G.maze.rows)) * 100);
-    callout('NEEDLE — SEAL REVEALED', 1.6); synth.portal(); log('The compass needle inks the seal in.');
+    callout('NEEDLE — SEAL REVEALED', 1.6); synth.portal(); award('Needlework'); log('The compass needle inks the seal in.');
   }
   if (e.code === 'KeyF' && G.mode === 'play' && G.satchel.bomb > 0) {
     G.satchel.bomb--;
@@ -296,7 +300,7 @@ window.addEventListener('keydown', (e) => {
     for (const w of hit) w.stun = 4;
     burst(G.player.x, G.player.y, '#fb923c', 26);
     callout(hit.length ? `INK BOMB — ${hit.length} STUNNED` : 'INK BOMB — NO WARDEN NEAR', 1.6);
-    synth.caught(); log(`Ink bomb: ${hit.length} warden(s) stunned.`);
+    synth.caught(); if (hit.length >= 2) award('Bombardier'); log(`Ink bomb: ${hit.length} warden(s) stunned.`);
   }
   if (e.code === 'KeyE') { G.endlessDepth = 1; startChart(endlessChart(1), hashSeed('endless-1')); }
   if (e.code === 'KeyD') {

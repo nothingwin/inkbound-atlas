@@ -88,3 +88,10 @@ test('needle reveal stays in bounds, bomb range, streak machine', () => {
   assert.equal(streakBonus(100),300);
   assert.equal(wardenKind(0,5),'sentry'); assert.equal(wardenKind(0,1),'hunter');
 });
+import { ACHIEVEMENTS, achievementInk, nextAchievement, achievementProgress } from '../game/src/sim/achievements.js';
+test('achievement catalog is consistent', () => {
+  assert.equal(new Set(ACHIEVEMENTS.map(a=>a.id)).size, ACHIEVEMENTS.length);
+  assert.ok(achievementInk(['First Seal','nope']) === 40);
+  assert.equal(nextAchievement([]).id, 'first-seal');
+  assert.equal(achievementProgress(['First Seal']).earned, 1);
+});
